@@ -1,4 +1,3 @@
-
 export const firebaseConfig = {
   apiKey: "AIzaSyCiD2oGJLh-ev1n2wXEw80bswPvMoaUCwA",
   authDomain: "mh-police.firebaseapp.com",

@@ -1,970 +1,343 @@
+import {firebaseConfig} from "./firebase-config.js";
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getDatabase,ref,get,set,update,push,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-import { firebaseConfig } from "./firebase-config.js";
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getDatabase(app),ADMIN_UID="Ip9nfPj6tvZkNY3nLPhg4c1jN6J3",IG="https://www.instagram.com/ll__sambhaji_shelke__ll?fqnt=dHRrdWFmcHZ4b3l6";
+const $=id=>document.getElementById(id);
+let currentUser=null,profile=null,settings={},bank=[],version=1,questions=[],qi=0,answer=-1,answers=[],points=0,registering=false,busy=false;
 
-import {
-  initializeApp
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+function toast(s){const t=$("toast");t.textContent=s;t.style.display="block";clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display="none",3500)}
+function show(id){["authView","userView","adminView"].forEach(x=>$(x).classList.add("hidden"));$(id).classList.remove("hidden")}
+const getv=async p=>(await get(ref(db,p))).val(),setv=(p,v)=>set(ref(db,p,v));
+function mail(u){u=u.trim().toLowerCase();return u==="admin"?"admin@mhpolice.app":u+"@users.mhpolice.app"}
+function rank(n){const r=[["पोलीस महासंचालक",5000],["अपर पोलीस महासंचालक",3500],["विशेष पोलीस महानिरीक्षक",2500],["पोलीस उपमहानिरीक्षक",1800],["पोलीस अधीक्षक",1200],["अपर पोलीस अधीक्षक",800],["उपविभागीय पोलीस अधिकारी",500],["पोलीस निरीक्षक",300],["सहाय्यक पोलीस निरीक्षक",200],["पोलीस उपनिरीक्षक",100],["पोलीस शिपाई",50],["भरती उमेदवार",0]];return r.find(x=>Number(n||0)>=x[1])[0]}
 
-import {
-  getAuth,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-
-import {
-  getDatabase,
-  ref,
-  get,
-  set,
-  update,
-  push,
-  runTransaction
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
-
-import {
-  getStorage,
-  ref as storageRef,
-  uploadBytes,
-  getDownloadURL
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
-
-
-/* =====================================
-   FIREBASE INITIALIZATION
-===================================== */
-
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getDatabase(app);
-const storage = getStorage(app);
-
-const ADMIN_UID = "Ip9nfPj6tvZkNY3nLPhg4c1jN6J3";
-
-let currentUser = null;
-let currentProfile = null;
-let siteSettings = {};
-let questionBank = [];
-let quizQuestions = [];
-let quizIndex = 0;
-let selectedAnswer = -1;
-let quizAnswers = [];
-let quizScore = 0;
-let bankVersion = 1;
-
-
-/* =====================================
-   COMMON FUNCTIONS
-===================================== */
-
-const $ = id => document.getElementById(id);
-
-function showToast(message) {
-  const toast = $("toast");
-  toast.textContent = message;
-  toast.style.display = "block";
-
-  setTimeout(() => {
-    toast.style.display = "none";
-  }, 3500);
+async function settingsLoad(){
+ settings=await getv("site")||{};
+ $("siteTitle").textContent=settings.title||"MH POLICE";
+ $("siteSubtitle").textContent=settings.subtitle||"GENERAL KNOWLEDGE";
+ $("footerText").textContent=settings.footer||"Created by Akshay Balasaheb Shelke";
+ const link=settings.instagram||IG;
+ $("instagramLink").href=/^https:\/\/(www\.)?instagram\.com\//i.test(link)?link:IG;
+ document.querySelector(".hero").style.backgroundImage=settings.banner?`linear-gradient(90deg,#10142fcc,#10142f55),url("${settings.banner}")`:"";
 }
 
-function showPage(page) {
-  ["authView", "userView", "adminView"].forEach(id => {
-    $(id).classList.add("hidden");
-  });
+$("loginForm").onsubmit=async e=>{
+ e.preventDefault();
+ try{await signInWithEmailAndPassword(auth,mail($("loginUsername").value),$("loginPassword").value)}
+ catch(x){toast("लॉगिन अयशस्वी: "+x.message)}
+};
 
-  $(page).classList.remove("hidden");
+$("registerForm").onsubmit=async e=>{
+ e.preventDefault();
+ const name=$("regName").value.trim(),u=$("regUsername").value.trim().toLowerCase(),pw=$("regPassword").value,phone=$("regPhone").value.trim(),district=$("regDistrict").value.trim();
+ if(!/^[a-z0-9_]{4,24}$/.test(u)||u==="admin")return toast("Username 4-24 अक्षरे/अंक/_ असावा.");
+ if(pw.length<6||!/^[0-9]{10}$/.test(phone))return toast("Password किमान 6 आणि मोबाईल 10 अंकी असावा.");
+ registering=true;
+ let reserved=false,created=null;
+ try{
+  const tx=await runTransaction(ref(db,"usernames/"+u),v=>v===null?"RESERVED":undefined);
+  if(!tx.committed)throw Error("Username आधीच वापरात आहे.");
+  reserved=true;
+  const c=await createUserWithEmailAndPassword(auth,mail(u),pw);
+  created=c.user;
+  profile={name,username:u,phone,district,state:"महाराष्ट्र",role:"user",tokens:0,exams:0,blocked:false,createdAt:Date.now()};
+  await setv("users/"+created.uid,profile);
+  await setv("usernames/"+u,created.uid);
+  currentUser=created;
+  toast("नोंदणी यशस्वी");
+ }catch(x){
+  if(reserved&&!created)try{await setv("usernames/"+u,null)}catch(_){}
+  toast("नोंदणी अयशस्वी: "+x.message);
+ }finally{
+  registering=false;
+  if(created)await route(created);
+ }
+};
+
+$("loginTab").onclick=()=>{
+ $("loginTab").classList.add("active");
+ $("registerTab").classList.remove("active");
+ $("loginForm").classList.remove("hidden");
+ $("registerForm").classList.add("hidden");
+};
+
+$("registerTab").onclick=()=>{
+ $("registerTab").classList.add("active");
+ $("loginTab").classList.remove("active");
+ $("registerForm").classList.remove("hidden");
+ $("loginForm").classList.add("hidden");
+};
+
+async function route(u){
+ currentUser=u;
+ profile=await getv("users/"+u.uid);
+ if(!profile){toast("प्रोफाइल सापडली नाही.");await signOut(auth);return}
+ if(profile.blocked&&u.uid!==ADMIN_UID){toast("Admin ने खाते बंद केले आहे.");await signOut(auth);return}
+ if(u.uid===ADMIN_UID||profile.role==="admin"){show("adminView");await adminLoad()}
+ else{show("userView");await userLoad()}
 }
 
-function usernameEmail(username) {
-  return username.toLowerCase().trim() + "@users.mhpolice.app";
-}
-
-function escapeHTML(value) {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[char]);
-}
-
-async function getData(path) {
-  const snapshot = await get(ref(db, path));
-  return snapshot.exists() ? snapshot.val() : null;
-}
-
-async function setData(path, value) {
-  return set(ref(db, path), value);
-}
-
-function rankFor(tokens) {
-  const ranks = [
-    ["पोलीस महासंचालक", 5000],
-    ["अपर पोलीस महासंचालक", 3500],
-    ["विशेष पोलीस महानिरीक्षक", 2500],
-    ["पोलीस उपमहानिरीक्षक", 1800],
-    ["पोलीस अधीक्षक", 1200],
-    ["अपर पोलीस अधीक्षक", 800],
-    ["उपविभागीय पोलीस अधिकारी", 500],
-    ["पोलीस निरीक्षक", 300],
-    ["सहाय्यक पोलीस निरीक्षक", 200],
-    ["पोलीस उपनिरीक्षक", 100],
-    ["पोलीस शिपाई", 50],
-    ["भरती उमेदवार", 0]
-  ];
-
-  return ranks.find(rank => tokens >= rank[1])[0];
-}
-
-
-/* =====================================
-   WEBSITE SETTINGS
-===================================== */
-
-async function loadWebsiteSettings() {
-  siteSettings = await getData("site") || {};
-
-  $("siteTitle").textContent =
-    siteSettings.title || "MH POLICE";
-
-  $("siteSubtitle").textContent =
-    siteSettings.subtitle || "GENERAL KNOWLEDGE";
-
-  $("footerText").textContent =
-    siteSettings.footer || "Created by Akshay Balasaheb Shelke";
-
-  $("instagramLink").href =
-    siteSettings.instagram ||
-    "https://www.instagram.com/ll__sambhaji_shelke__ll?fqnt=dHRrdWFmcHZ4b3l6";
-
-  if (siteSettings.banner) {
-    document.querySelector(".hero").style.backgroundImage =
-      `url("${siteSettings.banner}")`;
-    document.querySelector(".hero").style.backgroundSize = "cover";
-    document.querySelector(".hero").style.backgroundPosition = "center";
-  }
-
-  if (siteSettings.notice) {
-    let notice = document.getElementById("siteNotice");
-
-    if (!notice) {
-      notice = document.createElement("div");
-      notice.id = "siteNotice";
-      notice.className = "panel";
-      $("userView").prepend(notice);
-    }
-
-    notice.textContent = siteSettings.notice;
-  }
-}
-
-
-/* =====================================
-   AUTHENTICATION
-===================================== */
-
-$("loginForm").addEventListener("submit", async event => {
-  event.preventDefault();
-
-  const username = $("loginUsername").value.trim().toLowerCase();
-  const password = $("loginPassword").value;
-
-  if (!username || !password) {
-    showToast("Username आणि Password भरा.");
-    return;
-  }
-
-  try {
-    await signInWithEmailAndPassword(
-      auth,
-      usernameEmail(username),
-      password
-    );
-  } catch (error) {
-    showToast("लॉगिन अयशस्वी: " + error.message);
-  }
+onAuthStateChanged(auth,async u=>{
+ if(registering)return;
+ if(!u){
+  currentUser=null;profile=null;show("authView");
+  try{await settingsLoad()}catch(e){}
+  return;
+ }
+ try{await route(u)}catch(e){toast(e.message)}
 });
 
+$("logoutBtn").onclick=$("adminLogout").onclick=()=>signOut(auth);
 
-/* =====================================
-   STUDENT REGISTRATION
-===================================== */
-
-$("registerForm").addEventListener("submit", async event => {
-  event.preventDefault();
-
-  const name = $("regName").value.trim();
-  const username = $("regUsername").value.trim().toLowerCase();
-  const password = $("regPassword").value;
-  const phone = $("regPhone").value.trim();
-  const district = $("regDistrict").value.trim();
-
-  if (!/^[a-z0-9_]{4,24}$/.test(username)) {
-    showToast("Username मध्ये 4 ते 24 अक्षरे, अंक किंवा _ वापरा.");
-    return;
-  }
-
-  if (password.length < 6) {
-    showToast("Password किमान 6 अक्षरांचा असावा.");
-    return;
-  }
-
-  if (!/^[0-9]{10}$/.test(phone)) {
-    showToast("योग्य 10 अंकी मोबाईल नंबर टाका.");
-    return;
-  }
-
-  try {
-    const usernameRef = ref(db, "usernames/" + username);
-
-    const reservation = await runTransaction(
-      usernameRef,
-      currentValue => {
-        if (currentValue === null) {
-          return "RESERVED";
-        }
-
-        return;
-      }
-    );
-
-    if (!reservation.committed) {
-      throw new Error("हा Username आधीच वापरला आहे.");
-    }
-
-    const credential = await createUserWithEmailAndPassword(
-      auth,
-      usernameEmail(username),
-      password
-    );
-
-    const uid = credential.user.uid;
-
-    const profile = {
-      name,
-      username,
-      phone,
-      district,
-      state: "महाराष्ट्र",
-      role: "user",
-      tokens: 0,
-      exams: 0,
-      blocked: false,
-      createdAt: Date.now()
-    };
-
-    await setData("users/" + uid, profile);
-    await setData("usernames/" + username, uid);
-
-    currentProfile = profile;
-
-    showToast("नोंदणी यशस्वी झाली!");
-
-  } catch (error) {
-    showToast("नोंदणी अयशस्वी: " + error.message);
-  }
-});
-
-
-/* =====================================
-   LOGIN / REGISTER TABS
-===================================== */
-
-$("loginTab").onclick = () => {
-  $("loginTab").classList.add("active");
-  $("registerTab").classList.remove("active");
-
-  $("loginForm").classList.remove("hidden");
-  $("registerForm").classList.add("hidden");
-};
-
-$("registerTab").onclick = () => {
-  $("registerTab").classList.add("active");
-  $("loginTab").classList.remove("active");
-
-  $("registerForm").classList.remove("hidden");
-  $("loginForm").classList.add("hidden");
-};
-
-
-/* =====================================
-   AUTH STATE
-===================================== */
-
-onAuthStateChanged(auth, async user => {
-  if (!user) {
-    currentUser = null;
-    currentProfile = null;
-
-    showPage("authView");
-    await loadWebsiteSettings();
-    return;
-  }
-
-  currentUser = user;
-
-  try {
-    let profile = null;
-
-    // Auth event profile save होण्याआधी येऊ शकतो.
-    for (let attempt = 0; attempt < 6; attempt++) {
-      profile = await getData("users/" + user.uid);
-
-      if (profile) break;
-
-      await new Promise(resolve => setTimeout(resolve, 500));
-    }
-
-    if (!profile) {
-      showToast("User profile सापडला नाही.");
-      await signOut(auth);
-      return;
-    }
-
-    currentProfile = profile;
-
-    if (profile.blocked) {
-      showToast("तुमचे खाते Admin ने बंद केले आहे.");
-      await signOut(auth);
-      return;
-    }
-
-    if (
-      user.uid === ADMIN_UID ||
-      profile.role === "admin"
-    ) {
-      showPage("adminView");
-      await loadAdminDashboard();
-    } else {
-      showPage("userView");
-      await loadUserDashboard();
-    }
-
-  } catch (error) {
-    showToast("त्रुटी: " + error.message);
-  }
-});
-
-
-/* =====================================
-   USER DASHBOARD
-===================================== */
-
-async function loadUserDashboard() {
-  await loadWebsiteSettings();
-
-  const profile = await getData("users/" + currentUser.uid);
-
-  if (!profile) return;
-
-  currentProfile = profile;
-
-  $("welcome").textContent = "नमस्कार, " + profile.name;
-  $("tokens").textContent = profile.tokens || 0;
-  $("exams").textContent = profile.exams || 0;
-  $("rank").textContent = rankFor(profile.tokens || 0);
-
-  await loadLeaderboard();
+async function userLoad(){
+ await settingsLoad();
+ profile=await getv("users/"+currentUser.uid);
+ $("welcome").textContent="नमस्कार, "+profile.name;
+ $("tokens").textContent=profile.tokens||0;
+ $("exams").textContent=profile.exams||0;
+ $("rank").textContent=rank(profile.tokens);
+ await leaderboard();
 }
 
+async function leaderboard(){
+ const all=await getv("users")||{};
+ const arr=Object.entries(all).filter(x=>x[1].role!=="admin"&&!x[1].blocked).sort((a,b)=>(b[1].tokens||0)-(a[1].tokens||0));
+ $("leaderboard").innerHTML="";
+ arr.slice(0,50).forEach(([id,u],i)=>{
+  const d=document.createElement("div");
+  d.className="table-row";
+  d.textContent=`${i+1}. ${u.name} — ${u.tokens||0} Tokens — ${rank(u.tokens)}`;
+  $("leaderboard").append(d);
+ });
+ if(!arr.length)$("leaderboard").textContent="अजून विद्यार्थी नाहीत.";
+}
 
-$("logoutBtn").onclick = async () => {
-  await signOut(auth);
+async function bankLoad(){
+ const b=await getv("questionBank/current");
+ bank=b?.questions||[];
+ version=Number(await getv("questionBank/version"))||1;
+}
+
+async function prepare(){
+ await bankLoad();
+ if(bank.length<10){toast("किमान 10 प्रश्न नाहीत. Admin ला JSON upload करावे लागेल.");return false}
+ const h=await getv(`questionHistory/${currentUser.uid}/${version}`)||{};
+ const wrong=bank.filter(q=>h[q.id]?.wrong);
+ const unseen=bank.filter(q=>!h[q.id]);
+ const correct=bank.filter(q=>h[q.id]&&!h[q.id].wrong);
+ const shuffle=a=>a.sort(()=>Math.random()-.5);
+ questions=[...shuffle(wrong),...shuffle(unseen),...shuffle(correct)].slice(0,10);
+ qi=0;answers=[];points=0;
+ return questions.length===10;
+}
+
+$("startQuiz").onclick=async()=>{
+ try{
+  if(await prepare()){
+   $("quizPanel").classList.remove("hidden");
+   renderQuestion();
+   $("quizPanel").scrollIntoView({behavior:"smooth"});
+  }
+ }catch(e){toast(e.message)}
 };
 
+function renderQuestion(){
+ const q=questions[qi];
+ answer=-1;
+ $("questionNumber").textContent=`प्रश्न ${qi+1} / 10`;
+ $("questionText").textContent=q.question;
+ $("options").innerHTML="";
+ q.options.forEach((v,i)=>{
+  const b=document.createElement("button");
+  b.className="option";
+  b.type="button";
+  b.textContent=String.fromCharCode(65+i)+". "+v;
+  b.onclick=()=>{
+   answer=i;
+   document.querySelectorAll(".option").forEach(x=>x.classList.remove("selected"));
+   b.classList.add("selected");
+   $("nextQuestion").disabled=false;
+  };
+  $("options").append(b);
+ });
+ $("nextQuestion").disabled=true;
+ $("nextQuestion").textContent=qi===9?"परीक्षा पूर्ण करा":"पुढील प्रश्न";
+}
 
-/* =====================================
-   LEADERBOARD
-===================================== */
+$("nextQuestion").onclick=async()=>{
+ if(answer<0)return toast("उत्तर निवडा.");
+ const q=questions[qi],ok=answer===q.answer;
+ answers.push({id:q.id,correct:ok});
+ points+=ok?5:-2;
+ if(++qi<10)renderQuestion();
+ else await finishQuiz();
+};
 
-async function loadLeaderboard() {
-  const users = await getData("users") || {};
-
-  const list = Object.entries(users)
-    .filter(([uid, user]) =>
-      user.role !== "admin" && !user.blocked
-    )
-    .map(([uid, user]) => ({
-      uid,
-      ...user
-    }))
-    .sort((a, b) =>
-      (b.tokens || 0) - (a.tokens || 0)
-    );
-
-  $("leaderboard").innerHTML = "";
-
-  if (!list.length) {
-    $("leaderboard").textContent = "अजून विद्यार्थी उपलब्ध नाहीत.";
-    return;
-  }
-
-  list.slice(0, 50).forEach((user, index) => {
-    const row = document.createElement("div");
-    row.className = "table-row";
-
-    row.textContent =
-      `${index + 1}. ${user.name} — ${user.tokens || 0} Tokens — ${rankFor(user.tokens || 0)}`;
-
-    $("leaderboard").appendChild(row);
+async function finishQuiz(){
+ if(busy)return;
+ busy=true;
+ $("nextQuestion").disabled=true;
+ try{
+  const uid=currentUser.uid;
+  await runTransaction(ref(db,`users/${uid}/tokens`),v=>(Number(v)||0)+points);
+  await runTransaction(ref(db,`users/${uid}/exams`),v=>(Number(v)||0)+1);
+  const path=`questionHistory/${uid}/${version}`,h=await getv(path)||{};
+  answers.forEach(a=>{
+   const old=h[a.id]||{};
+   h[a.id]={seen:true,wrong:!a.correct,attempts:(old.attempts||0)+1,lastAttempt:Date.now()};
   });
+  await setv(path,h);
+  if(Object.keys(h).filter(id=>bank.some(q=>q.id===id)).length>=bank.length)
+   await setv("exhaustedUsers/"+uid,{name:profile.name,username:profile.username,bankVersion:version,exhaustedAt:Date.now()});
+  profile=await getv("users/"+uid);
+  $("tokens").textContent=profile.tokens||0;
+  $("exams").textContent=profile.exams||0;
+  $("rank").textContent=rank(profile.tokens);
+  $("quizPanel").innerHTML=`<h2>परीक्षा पूर्ण!</h2><h3>या परीक्षेतील Tokens: ${points}</h3><p>योग्य उत्तरे: ${answers.filter(a=>a.correct).length}</p><p>चुकीची उत्तरे: ${answers.filter(a=>!a.correct).length}</p><p>एकूण Tokens: ${profile.tokens||0}</p><button id="backQuiz" class="primary">मुख्य पृष्ठावर जा</button>`;
+  $("backQuiz").onclick=()=>location.reload();
+  await leaderboard();
+  toast("निकाल जतन झाला.");
+ }catch(e){
+  toast("निकाल जतन त्रुटी: "+e.message);
+  $("nextQuestion").disabled=false;
+ }finally{busy=false}
 }
 
-
-/* =====================================
-   QUESTION BANK
-===================================== */
-
-async function loadQuestionBank() {
-  const bank = await getData("questionBank/current");
-
-  if (!bank || !Array.isArray(bank.questions)) {
-    questionBank = [];
-    return;
-  }
-
-  questionBank = bank.questions;
-  bankVersion = Number(await getData("questionBank/version")) || 1;
+async function adminLoad(){
+ await settingsLoad();
+ $("editTitle").value=settings.title||"MH POLICE";
+ $("editSubtitle").value=settings.subtitle||"GENERAL KNOWLEDGE";
+ $("editFooter").value=settings.footer||"Created by Akshay Balasaheb Shelke";
+ $("editInstagram").value=settings.instagram||IG;
+ $("noticeInput").value=settings.notice||"";
+ await Promise.all([adminUsers(),adminExhausted(),historyLoad()]);
 }
 
-
-/* =====================================
-   QUESTION SELECTION
-===================================== */
-
-async function prepareQuiz() {
-  await loadQuestionBank();
-
-  if (questionBank.length < 10) {
-    showToast("किमान 10 प्रश्न उपलब्ध असणे आवश्यक आहे.");
-    return false;
-  }
-
-  const historyPath =
-    "questionHistory/" + currentUser.uid + "/" + bankVersion;
-
-  const history = await getData(historyPath) || {};
-
-  const wrongQuestions = questionBank.filter(question =>
-    history[question.id] &&
-    history[question.id].wrong === true
-  );
-
-  const unseenQuestions = questionBank.filter(question =>
-    !history[question.id]
-  );
-
-  // चुकीचे प्रश्न आधी, त्यानंतर न पाहिलेले प्रश्न.
-  let pool = [
-    ...wrongQuestions,
-    ...unseenQuestions
-  ];
-
-  // सर्व प्रश्न वापरून झाले असतील तर जुने प्रश्न पुन्हा.
-  if (pool.length < 10) {
-    const remaining = questionBank.filter(question =>
-      !pool.some(item => item.id === question.id)
-    );
-
-    pool = [...pool, ...remaining];
-  }
-
-  // उपलब्ध प्रश्न 10 पेक्षा कमी असल्यास पुन्हा प्रश्न घ्या.
-  while (pool.length < 10) {
-    pool.push(...questionBank);
-  }
-
-  quizQuestions = pool.slice(0, 10);
-
-  quizIndex = 0;
-  quizAnswers = [];
-  quizScore = 0;
-
-  return true;
+async function adminUsers(){
+ const all=await getv("users")||{};
+ $("usersTable").innerHTML="";
+ Object.entries(all).forEach(([uid,u])=>{
+  if(u.role==="admin")return;
+  const row=document.createElement("div");
+  row.className="table-row";
+  const label=document.createElement("span");
+  label.textContent=`${u.name} (${u.username}) · ${u.tokens||0} Tokens · ${u.blocked?"Blocked":"Active"}`;
+  const tok=document.createElement("button");
+  tok.textContent="Tokens";
+  tok.onclick=async()=>{
+   const n=prompt("नवीन Tokens:",u.tokens||0);
+   if(n===null)return;
+   if(!Number.isSafeInteger(Number(n))||Number(n)<0)return toast("योग्य संख्या द्या.");
+   await setv(`users/${uid}/tokens`,Number(n));
+   await adminUsers();
+  };
+  const block=document.createElement("button");
+  block.className="danger";
+  block.textContent=u.blocked?"Unblock":"Block";
+  block.onclick=async()=>{
+   await setv(`users/${uid}/blocked`,!u.blocked);
+   await adminUsers();
+  };
+  row.append(label,tok,block);
+  $("usersTable").append(row);
+ });
 }
 
+async function adminExhausted(){
+ const data=await getv("exhaustedUsers")||{};
+ $("exhaustedUsers").innerHTML="";
+ const vals=Object.values(data);
+ if(!vals.length){
+  $("exhaustedUsers").textContent="सध्या कोणाचेही प्रश्न संपलेले नाहीत.";
+  return;
+ }
+ vals.forEach(u=>{
+  const p=document.createElement("p");
+  p.textContent=`${u.name} (${u.username}) — प्रश्न संपले`;
+  $("exhaustedUsers").append(p);
+ });
+}
 
-/* =====================================
-   START QUIZ
-===================================== */
+async function historyLoad(){
+ const data=await getv("questionBank/uploads")||{};
+ $("uploadHistory").innerHTML="";
+ Object.values(data).sort((a,b)=>b.uploadedAt-a.uploadedAt).slice(0,10).forEach(x=>{
+  const p=document.createElement("p");
+  p.textContent=`Version ${x.version} · ${x.questionCount} प्रश्न · ${new Date(x.uploadedAt).toLocaleString("mr-IN")}`;
+  $("uploadHistory").append(p);
+ });
+}
 
-$("startQuiz").onclick = async () => {
-  try {
-    const ready = await prepareQuiz();
-
-    if (!ready) return;
-
-    $("quizPanel").classList.remove("hidden");
-
-    renderQuestion();
-
-    $("quizPanel").scrollIntoView({
-      behavior: "smooth"
-    });
-
-  } catch (error) {
-    showToast("प्रश्न लोड झाले नाहीत: " + error.message);
-  }
+$("saveSettings").onclick=async()=>{
+ const ig=$("editInstagram").value.trim();
+ if(ig&&!/^https:\/\/(www\.)?instagram\.com\//i.test(ig))return toast("योग्य Instagram URL द्या.");
+ settings={...settings,title:$("editTitle").value.trim()||"MH POLICE",subtitle:$("editSubtitle").value.trim()||"GENERAL KNOWLEDGE",footer:$("editFooter").value.trim(),instagram:ig||IG,notice:$("noticeInput").value.trim()};
+ try{
+  await setv("site",settings);
+  await settingsLoad();
+  toast("Settings जतन झाल्या.");
+ }catch(e){toast(e.message)}
 };
 
-
-/* =====================================
-   RENDER QUESTION
-===================================== */
-
-function renderQuestion() {
-  const question = quizQuestions[quizIndex];
-
-  selectedAnswer = -1;
-
-  $("questionNumber").textContent =
-    `प्रश्न ${quizIndex + 1} / 10`;
-
-  $("questionText").textContent = question.question;
-
-  $("options").innerHTML = "";
-
-  question.options.forEach((option, index) => {
-    const button = document.createElement("button");
-
-    button.className = "option";
-    button.textContent =
-      String.fromCharCode(65 + index) + ". " + option;
-
-    button.onclick = () => {
-      selectedAnswer = index;
-
-      document.querySelectorAll(".option").forEach(item => {
-        item.classList.remove("selected");
-      });
-
-      button.classList.add("selected");
-
-      $("nextQuestion").disabled = false;
-    };
-
-    $("options").appendChild(button);
+$("uploadQuestions").onclick=async()=>{
+ const f=$("questionFile").files[0];
+ if(!f)return toast("JSON फाईल निवडा.");
+ try{
+  const raw=JSON.parse(await f.text());
+  if(!Array.isArray(raw)||raw.length<10)throw Error("किमान 10 प्रश्न हवेत.");
+  const ver=(Number(await getv("questionBank/version"))||0)+1,ids=new Set();
+  const qs=raw.map((q,i)=>{
+   if(!q||typeof q.question!=="string"||!q.question.trim()||!Array.isArray(q.options)||q.options.length<2||q.options.some(x=>typeof x!=="string")||!Number.isInteger(q.answer)||q.answer<0||q.answer>=q.options.length)
+    throw Error(`प्रश्न ${i+1} चुकीचा आहे.`);
+   const id=String(q.id||`v${ver}_q${i+1}`);
+   if(ids.has(id))throw Error("Duplicate ID: "+id);
+   ids.add(id);
+   return{id,question:q.question.trim(),options:q.options,answer:q.answer};
   });
-
-  $("nextQuestion").disabled = true;
-
-  $("nextQuestion").textContent =
-    quizIndex === 9
-      ? "परीक्षा पूर्ण करा"
-      : "पुढील प्रश्न";
-}
-
-
-/* =====================================
-   NEXT QUESTION
-===================================== */
-
-$("nextQuestion").onclick = async () => {
-  if (selectedAnswer < 0) {
-    showToast("कृपया उत्तर निवडा.");
-    return;
-  }
-
-  const question = quizQuestions[quizIndex];
-
-  const correct = selectedAnswer === question.answer;
-
-  quizAnswers.push({
-    id: question.id,
-    correct
-  });
-
-  quizScore += correct ? 5 : -2;
-
-  if (quizIndex < 9) {
-    quizIndex++;
-    renderQuestion();
-  } else {
-    await finishQuiz();
-  }
+  await setv("questionBank/current",{questions:qs,uploadedAt:Date.now(),uploadedBy:currentUser.uid});
+  await setv("questionBank/version",ver);
+  await push(ref(db,"questionBank/uploads"),{version:ver,questionCount:qs.length,uploadedAt:Date.now(),uploadedBy:currentUser.uid});
+  await setv("exhaustedUsers",null);
+  $("questionStatus").textContent=`${qs.length} प्रश्न अपलोड. Version ${ver}`;
+  $("questionFile").value="";
+  await historyLoad();
+  await adminExhausted();
+  toast("प्रश्न अपलोड झाले.");
+ }catch(e){toast("Upload अयशस्वी: "+e.message)}
 };
 
-
-/* =====================================
-   FINISH QUIZ
-===================================== */
-
-async function finishQuiz() {
-  try {
-    const uid = currentUser.uid;
-
-    const tokenResult = await runTransaction(
-      ref(db, "users/" + uid + "/tokens"),
-      current => (Number(current) || 0) + quizScore
-    );
-
-    await runTransaction(
-      ref(db, "users/" + uid + "/exams"),
-      current => (Number(current) || 0) + 1
-    );
-
-    const historyPath =
-      "questionHistory/" + uid + "/" + bankVersion;
-
-    const history = await getData(historyPath) || {};
-
-    for (const answer of quizAnswers) {
-      const previous = history[answer.id] || {};
-
-      history[answer.id] = {
-        seen: true,
-        wrong: !answer.correct,
-        attempts: (previous.attempts || 0) + 1,
-        lastAttempt: Date.now()
-      };
-    }
-
-    await setData(historyPath, history);
-
-    const uniqueSeen = new Set(
-      Object.keys(history)
-    );
-
-    if (uniqueSeen.size >= questionBank.length) {
-      await setData(
-        "exhaustedUsers/" + uid,
-        {
-          name: currentProfile.name,
-          username: currentProfile.username,
-          bankVersion,
-          exhaustedAt: Date.now()
-        }
-      );
-    }
-
-    currentProfile =
-      await getData("users/" + uid);
-
-    $("tokens").textContent =
-      currentProfile.tokens || 0;
-
-    $("exams").textContent =
-      currentProfile.exams || 0;
-
-    $("rank").textContent =
-      rankFor(currentProfile.tokens || 0);
-
-    $("quizPanel").innerHTML = `
-      <h2>परीक्षा पूर्ण झाली!</h2>
-      <h3>तुमचे गुण: ${quizScore}</h3>
-      <p>योग्य उत्तरे: ${quizAnswers.filter(a => a.correct).length}</p>
-      <p>चुकीची उत्तरे: ${quizAnswers.filter(a => !a.correct).length}</p>
-      <p>एकूण Tokens: ${currentProfile.tokens || 0}</p>
-      <button class="primary" id="backToQuiz">मुख्य पृष्ठावर जा</button>
-    `;
-
-    $("backToQuiz").onclick = () => {
-      $("quizPanel").classList.add("hidden");
-      loadUserDashboard();
-    };
-
-    await loadLeaderboard();
-
-    showToast("तुमचा निकाल जतन झाला.");
-
-  } catch (error) {
-    showToast("निकाल जतन करताना त्रुटी: " + error.message);
-  }
+function bannerData(file){
+ return new Promise((resolve,reject)=>{
+  const r=new FileReader();
+  r.onerror=()=>reject(Error("Image वाचता आली नाही"));
+  r.onload=()=>{
+   const im=new Image();
+   im.onerror=()=>reject(Error("चुकीची image"));
+   im.onload=()=>{
+    const s=Math.min(1,1200/im.width),c=document.createElement("canvas");
+    c.width=im.width*s;c.height=im.height*s;
+    c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+    resolve(c.toDataURL("image/jpeg",.65));
+   };
+   im.src=r.result;
+  };
+  r.readAsDataURL(file);
+ });
 }
 
-
-/* =====================================
-   ADMIN DASHBOARD
-===================================== */
-
-async function loadAdminDashboard() {
-  await loadWebsiteSettings();
-
-  $("editTitle").value =
-    siteSettings.title || "MH POLICE";
-
-  $("editSubtitle").value =
-    siteSettings.subtitle || "GENERAL KNOWLEDGE";
-
-  $("editFooter").value =
-    siteSettings.footer || "Created by Akshay Balasaheb Shelke";
-
-  $("editInstagram").value =
-    siteSettings.instagram ||
-    "https://www.instagram.com/ll__sambhaji_shelke__ll?fqnt=dHRrdWFmcHZ4b3l6";
-
-  await loadAdminUsers();
-  await loadExhaustedUsers();
-}
-
-
-$("adminLogout").onclick = async () => {
-  await signOut(auth);
+$("uploadBanner").onclick=async()=>{
+ const f=$("bannerFile").files[0];
+ if(!f)return toast("Banner image निवडा.");
+ if(!f.type.startsWith("image/")||f.size>8*1024*1024)return toast("8MB पेक्षा लहान image निवडा.");
+ try{
+  const data=await bannerData(f);
+  if(data.length>350000)throw Error("Image अजून लहान निवडा.");
+  await update(ref(db,"site"),{banner:data});
+  await settingsLoad();
+  toast("Banner बदलला.");
+ }catch(e){toast(e.message)}
 };
 
-
-/* =====================================
-   ADMIN USER MANAGEMENT
-===================================== */
-
-async function loadAdminUsers() {
-  const users = await getData("users") || {};
-
-  $("usersTable").innerHTML = "";
-
-  Object.entries(users).forEach(([uid, user]) => {
-    if (user.role === "admin") return;
-
-    const row = document.createElement("div");
-    row.className = "table-row";
-
-    const name = document.createElement("span");
-    name.textContent = user.name + " (" + user.username + ")";
-
-    const tokens = document.createElement("span");
-    tokens.textContent = user.tokens || 0;
-
-    const status = document.createElement("span");
-    status.textContent = user.blocked ? "Blocked" : "Active";
-
-    const actions = document.createElement("span");
-
-    const tokenButton = document.createElement("button");
-    tokenButton.textContent = "Tokens";
-
-    tokenButton.onclick = async () => {
-      const value = prompt("नवीन Tokens संख्या:");
-
-      if (value === null || value.trim() === "") return;
-
-      const number = Number(value);
-
-      if (!Number.isFinite(number)) {
-        showToast("योग्य संख्या टाका.");
-        return;
-      }
-
-      await setData("users/" + uid + "/tokens", number);
-
-      showToast("Tokens अपडेट झाले.");
-      await loadAdminUsers();
-    };
-
-    const blockButton = document.createElement("button");
-
-    blockButton.textContent =
-      user.blocked ? "Unblock" : "Block";
-
-    blockButton.onclick = async () => {
-      await setData(
-        "users/" + uid + "/blocked",
-        !user.blocked
-      );
-
-      showToast("User status बदलला.");
-      await loadAdminUsers();
-    };
-
-    actions.append(tokenButton, blockButton);
-
-    row.append(name, tokens, status, actions);
-
-    $("usersTable").appendChild(row);
-  });
-}
-
-
-/* =====================================
-   EXHAUSTED USERS
-===================================== */
-
-async function loadExhaustedUsers() {
-  const exhausted =
-    await getData("exhaustedUsers") || {};
-
-  $("exhaustedUsers").innerHTML = "";
-
-  const entries = Object.entries(exhausted);
-
-  if (!entries.length) {
-    $("exhaustedUsers").textContent =
-      "सध्या कोणत्याही विद्यार्थ्याचे प्रश्न संपलेले नाहीत.";
-    return;
-  }
-
-  entries.forEach(([uid, user]) => {
-    const item = document.createElement("p");
-
-    item.textContent =
-      `${user.name} (${user.username}) — प्रश्न संपले`;
-
-    $("exhaustedUsers").appendChild(item);
-  });
-}
-
-
-/* =====================================
-   ADMIN WEBSITE SETTINGS
-===================================== */
-
-$("saveSettings").onclick = async () => {
-  try {
-    const settings = {
-      ...siteSettings,
-      title: $("editTitle").value.trim(),
-      subtitle: $("editSubtitle").value.trim(),
-      footer: $("editFooter").value.trim(),
-      instagram: $("editInstagram").value.trim(),
-      notice: $("noticeInput").value.trim()
-    };
-
-    await setData("site", settings);
-
-    siteSettings = settings;
-
-    await loadWebsiteSettings();
-
-    showToast("Website Settings जतन झाल्या.");
-
-  } catch (error) {
-    showToast("Settings जतन झाल्या नाहीत: " + error.message);
-  }
-};
-
-
-/* =====================================
-   ADMIN QUESTION JSON UPLOAD
-===================================== */
-
-$("uploadQuestions").onclick = async () => {
-  const file = $("questionFile").files[0];
-
-  if (!file) {
-    showToast("JSON फाईल निवडा.");
-    return;
-  }
-
-  try {
-    const text = await file.text();
-    const data = JSON.parse(text);
-
-    if (!Array.isArray(data) || data.length < 10) {
-      throw new Error("किमान 10 प्रश्न आवश्यक आहेत.");
-    }
-
-    data.forEach((question, index) => {
-      if (
-        !question.question ||
-        !Array.isArray(question.options) ||
-        question.options.length < 2 ||
-        !Number.isInteger(question.answer) ||
-        question.answer < 0 ||
-        question.answer >= question.options.length
-      ) {
-        throw new Error(
-          `प्रश्न क्रमांक ${index + 1} मध्ये त्रुटी आहे.`
-        );
-      }
-    });
-
-    const oldVersion =
-      Number(await getData("questionBank/version")) || 0;
-
-    const newVersion = oldVersion + 1;
-
-    const questions = data.map((question, index) => ({
-      id: String(question.id || `v${newVersion}_q${index + 1}`),
-      question: question.question,
-      options: question.options,
-      answer: question.answer
-    }));
-
-    await setData("questionBank/current", {
-      questions,
-      uploadedAt: Date.now(),
-      uploadedBy: currentUser.uid
-    });
-
-    await setData("questionBank/version", newVersion);
-
-    await push(ref(db, "questionBank/uploads"), {
-      version: newVersion,
-      questionCount: questions.length,
-      uploadedAt: Date.now(),
-      uploadedBy: currentUser.uid
-    });
-
-    // नवीन version असल्यामुळे प्रत्येक विद्यार्थ्याची
-    // जुनी question history आपोआप वेगळी राहते.
-    await setData("exhaustedUsers", null);
-
-    $("questionStatus").textContent =
-      `${questions.length} प्रश्न यशस्वीरीत्या अपलोड झाले. Version ${newVersion}`;
-
-    showToast("प्रश्न अपलोड झाले!");
-
-  } catch (error) {
-    showToast("JSON Upload अयशस्वी: " + error.message);
-  }
-};
-
-
-/* =====================================
-   ADMIN BANNER UPLOAD
-===================================== */
-
-$("uploadBanner").onclick = async () => {
-  const file = $("bannerFile").files[0];
-
-  if (!file) {
-    showToast("Banner Image निवडा.");
-    return;
-  }
-
-  if (!file.type.startsWith("image/")) {
-    showToast("फक्त Image फाईल निवडा.");
-    return;
-  }
-
-  if (file.size > 5 * 1024 * 1024) {
-    showToast("Image 5 MB पेक्षा लहान असावी.");
-    return;
-  }
-
-  try {
-    const fileRef = storageRef(
-      storage,
-      "site/banner_" + Date.now()
-    );
-
-    await uploadBytes(fileRef, file);
-
-    const url = await getDownloadURL(fileRef);
-
-    await update(ref(db, "site"), {
-      banner: url
-    });
-
-    siteSettings.banner = url;
-
-    await loadWebsiteSettings();
-
-    showToast("Banner बदलला!");
-
-  } catch (error) {
-    showToast("Banner Upload अयशस्वी: " + error.message);
-  }
-};
-
-
-/* =====================================
-   INITIAL PAGE LOAD
-===================================== */
-
-loadWebsiteSettings().catch(error => {
-  console.error("Website settings error:", error);
-});
+settingsLoad().catch(console.error);
