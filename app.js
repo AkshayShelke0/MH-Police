@@ -195,10 +195,18 @@ $("startQuiz").onclick=async()=>{
  try{
   if(await prepare()){
    $("quizPanel").classList.remove("hidden");
+   $("quizResult").classList.add("hidden");
+   $("quizStage").classList.remove("hidden");
    renderQuestion();
    $("quizPanel").scrollIntoView({behavior:"smooth"});
   }
  }catch(e){toast(e.message)}
+};
+
+$("exitQuiz").onclick=()=>{
+ $("quizPanel").classList.add("hidden");
+ $("quizResult").classList.add("hidden");
+ $("quizStage").classList.remove("hidden");
 };
 
 function renderQuestion(){
@@ -255,7 +263,10 @@ async function finishQuiz(){
   profile=await getv("users/"+uid);
   $("tokens").textContent=profile.tokens||0;
   $("exams").textContent=profile.exams||0;
-   $("quizPanel").innerHTML=`<h2>परीक्षा पूर्ण!</h2><h3>या परीक्षेतील Tokens: ${points}</h3><p>योग्य उत्तरे: ${answers.filter(a=>a.correct).length}</p><p>चुकीची उत्तरे: ${answers.filter(a=>!a.correct).length}</p><p>एकूण Tokens: ${profile.tokens||0}</p><button id="backQuiz" class="primary">मुख्य पृष्ठावर जा</button>`;
+   $("quizStage").classList.add("hidden");
+   const res=$("quizResult");
+   res.classList.remove("hidden");
+   res.innerHTML=`<h2>परीक्षा पूर्ण!</h2><h3>या परीक्षेतील Tokens: ${points}</h3><p>योग्य उत्तरे: ${answers.filter(a=>a.correct).length}</p><p>चुकीची उत्तरे: ${answers.filter(a=>!a.correct).length}</p><p>एकूण Tokens: ${profile.tokens||0}</p><button id="backQuiz" class="primary">मुख्य पृष्ठावर जा</button>`;
   $("backQuiz").onclick=()=>location.reload();
   await leaderboard();
   toast("निकाल जतन झाला.");
